@@ -6,10 +6,29 @@
   var token = '', drafts = [], view = 'home', mode = 'batch', field = {}, map = null, pin = null, manual = false, processing = false, submitting = false;
   var saving = Promise.resolve(), dirty = new Map(), objectUrls = [], target = null, picked = null, result = null, codeKind = 'text', closed = false, pending = 0, recordsVersion = 0;
   var approvedPoints = new Set(), authVersion = 0, linkUpdates = Promise.resolve(), photoPreview = null;
+  var postMenu = null, connectionTimer = null;
+  function authenticated() { return !!(settings && settings.disaster && code && code === settingsCode); }
+  function menuEntries() {
+    var entries = [];
+    if (authenticated() && view !== 'login') entries.push({ label: 'ホーム', icon: 'home', view: 'home' });
+    entries.push({ label: '送信待ち ' + pending + '件', icon: 'upload', view: 'queue', id: 'menu-queue-label' }, { label: '送った記録', icon: 'clock', view: 'history' }, { label: '使い方', icon: 'book', view: 'help' });
+    if (authenticated() && view !== 'login') entries.push({ label: '名前・所属を変える', icon: 'person', view: 'profile' });
+    entries.push({ label: '合言葉を入れ直す', icon: 'key', view: 'login' }); return entries;
+  }
+  function updateConnection() {
+    var label = root.document.getElementById('home-queue-label'), menuLabel = root.document.getElementById('menu-queue-label');
+    if (label) label.textContent = '送信待ち：' + pending + '件' + S.api.connectionText();
+    var queue = root.document.getElementById('home-queue'); if (queue) queue.classList.toggle('warning', pending > 0);
+    if (menuLabel) menuLabel.textContent = '送信待ち ' + pending + '件';
+    root.clearTimeout(connectionTimer);
+    var connection = S.api.connection(), remaining = connection.at + 5 * 60 * 1000 - Date.now();
+    if (connection.result === 'success' && remaining >= 0) connectionTimer = root.setTimeout(updateConnection, remaining + 1);
+  }
+  function iconButton(text, fn, name, secondary, chevron) { return S.icons.decorate(button(text, fn, secondary), name, chevron); }
   function load(key, fallback) { try { var value = root.localStorage.getItem(key); return value === null ? fallback : JSON.parse(value); } catch (e) { return fallback; } }
   function store(key, value) { try { root.localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* 写真はIndexedDBへ別に保存する。 */ } }
   function action(fn) { return function (event) { Promise.resolve().then(function () { return fn(event); }).catch(function (e) { S.dom.toast(S.util.userMessage(e, '処理できませんでした。もう一度お試しください。')); }); }; }
-  function button(text, fn, secondary) { var node = el('button', { type: 'button', text: text, class: secondary ? 'secondary' : '' }); node.addEventListener('click', action(fn)); return node; }
+  function button(text, fn, secondary) { var node = el('button', { type: 'button', text: text, class: secondary ? 'secondary' : '' }); node.addEventListener('click', action(fn)); if (text === '閉じる') S.icons.decorate(node, 'close'); return node; }
   function paragraph(text, className) { return el('p', { text: text, class: className || '' }); }
   function link(text, href) { return el('a', { text: text, href: href, target: '_blank', rel: 'noopener' }); }
   function safeBackup() { try { var url = new URL(settings && settings.backupFormUrl || ''); return url.protocol === 'https:' ? url.href : ''; } catch (e) { return ''; } }
@@ -88,7 +107,14 @@
     objectUrls.forEach(function (url) { root.URL.revokeObjectURL(url); }); objectUrls = [];
   }
   function navigate(next, replace) {
+    if (next === 'help' && S.outbox.isSending()) { S.dom.toast('送信が終わってから開いてください。'); return; }
     if (processing || submitting) { S.dom.toast('保存が終わるまでお待ちください。'); return; }
+    if (next === 'help') {
+      var helpUrl = new URL('help.html', root.location.href);
+      if (closed) helpUrl.searchParams.set('closed', '1');
+      if (view === 'login') helpUrl.searchParams.set('from', 'login');
+      root.location.assign(helpUrl.href); return;
+    }
     view = next;
     root.history[replace ? 'replaceState' : 'pushState']({ spm: next, mode: mode }, '', root.location.href);
     render();
@@ -98,8 +124,11 @@
     else navigate('home', true);
   }
   function heading(title, withBack) {
-    if (withBack) { var node = button('戻る', back, true); node.classList.add('back'); main.appendChild(node); }
-    main.appendChild(el('h2', { text: title }));
+    var titleNode = el('h2', { text: title });
+    if (withBack) {
+      var node = iconButton('戻る', back, 'left', true); node.classList.add('back');
+      main.appendChild(el('div', { class: 'view-heading' }, [node, titleNode]));
+    } else main.appendChild(titleNode);
   }
   function setField(patch) {
     Object.assign(field, patch); currentDrafts().forEach(function (r) { Object.assign(r, patch); persist(r); });
@@ -135,14 +164,14 @@
     urgent.addEventListener('change', function () { record.urgent = urgent.checked; onChange(); });
     var noteId = 'note-' + (record.id || 'field'), note = el('textarea', { id: noteId, maxlength: 500, placeholder: '例：道路が30cmほど冠水、通行止めが必要' }); note.value = record.note || '';
     note.addEventListener('input', function () { record.note = S.util.clampText(note.value, 500); onChange(); });
-    box.append(paragraph('区分'), categories, el('label', { class: 'urgent-label' }, [urgent, '至急（人命・通行止め）']), el('label', { for: noteId, text: 'コメント（なくてもよい）' }), note, paragraph('声でも入力できます', 'muted'));
+    box.append(el('section', { class: 'form-card stack' }, [paragraph('区分'), categories]), el('section', { class: 'form-card' }, [el('label', { class: 'urgent-label' }, [urgent, '至急（人命・通行止め）'])]), el('section', { class: 'form-card stack form-fields' }, [el('label', { for: noteId, text: 'コメント（なくてもよい）' }), note, paragraph('声でも入力できます', 'muted')]));
     return box;
   }
   function picker(label, capture, video) {
     var input = el('input', { type: 'file', accept: video ? 'video/*' : 'image/*', multiple: !capture && !video, 'aria-label': label });
     if (capture) input.setAttribute('capture', 'environment');
     input.addEventListener('change', action(async function () { var files = Array.from(input.files || []); input.value = ''; await addFiles(files, video); }));
-    return el('label', { class: 'file-picker' }, [label, input]);
+    return el('label', { class: 'file-picker' }, [S.icons.create(video ? 'video' : capture ? 'camera' : 'photo'), el('span', { text: label }), input]);
   }
   async function addFiles(files, video) {
     if (processing) return;
@@ -183,7 +212,7 @@
     var list = currentDrafts(), missing = list.filter(function (r) { return !validPoint(r) && r.src !== 'none'; }).length;
     var count = root.document.getElementById('missing-count'); if (count) count.textContent = '場所が未設定：' + missing + '件';
     var node = root.document.getElementById('send-button');
-    if (node) { node.textContent = closed ? '送信待ちに入れる（受付停止中）' : '送る（' + list.length + '枚）'; node.disabled = processing || submitting || list.length === 0; node.setAttribute('aria-disabled', String(processing || submitting || list.length === 0 || missing > 0)); }
+    if (node) { S.dom.clear(node); node.append(S.icons.create('send'), el('span', { text: closed ? '送信待ちに入れる（受付停止中）' : '送る（' + list.length + '枚）' })); node.disabled = processing || submitting || list.length === 0; node.setAttribute('aria-disabled', String(processing || submitting || list.length === 0 || missing > 0)); }
   }
   async function changeCardLocation(record, patch, actionName) {
     var scroll = { x: root.scrollX, y: root.scrollY };
@@ -208,7 +237,7 @@
       var located = validPoint(record) || record.src === 'none';
       var card = el('article', { id: 'card-' + record.id, class: 'photo-card stack' + (located ? '' : ' unset'), tabindex: '-1' });
       var locationLabel = paragraph(positionText(record), located ? 'success' : 'error');
-      var choose = button('場所を決める', function () { openPlace(record.id); }, true);
+      var choose = iconButton('場所を決める', function () { openPlace(record.id); }, 'pin');
       var same = button('前と同じ場所', async function () {
         var prev = list[index - 1];
         if (prev && validPoint(prev)) await changeCardLocation(record, { lat: prev.lat, lng: prev.lng, acc: prev.acc, src: prev.src }, 'same');
@@ -222,7 +251,7 @@
       var info = el('div', { class: 'photo-card-info' }, [el('h3', { text: name + ' ' + (index + 1) }), paragraph('撮影日時：' + record.shot + (record.exif && record.exif.takenAt ? '' : '（ファイルの日時）')), locationLabel]);
       card.append(el('div', { class: 'photo-card-heading' }, [preview, info]), choose);
       if (validPoint(record)) card.appendChild(link('Googleマップで確認', S.exporter.googleMapsUrl(record.lat, record.lng)));
-      card.append(same, unknown, metadata(record, function () { persist(record); }), button('この' + name + 'を外す', function () { return deleteDraft(record); }, true));
+      card.append(el('div', { class: 'location-options' }, [same, unknown]), metadata(record, function () { persist(record); }), button('この' + name + 'を外す', function () { return deleteDraft(record); }, true));
       container.appendChild(card);
     });
     updateSendButton();
@@ -236,11 +265,15 @@
   }
   function renderHome() {
     heading('写真・動画を送る');
-    var actions = el('div', { class: 'home-actions' }, [button('現在地で送る', function () { startMode('field'); }), button('場所を選んで送る', function () { startMode('batch'); })]);
+    function homeAction(label, hint, name, next) {
+      var node = button('', function () { startMode(next); }); node.className = 'home-action ' + next;
+      node.append(S.icons.create(name), el('span', { class: 'home-action-copy' }, [el('strong', { text: label }), el('small', { text: hint })]), S.icons.create('right')); return node;
+    }
+    var actions = el('div', { class: 'home-actions' }, [homeAction('現在地で送る', 'GPSで自動入力', 'map', 'field'), homeAction('場所を選んで送る', '地図で指定', 'searchPin', 'batch')]);
     main.appendChild(actions);
     var current = drafts.filter(isCurrent);
     if (current.length) {
-      var resume = button('前の続き（' + current.length + '枚）', function () { startMode(current[current.length - 1].mode); }, true);
+      var resume = iconButton('前の続き（' + current.length + '枚）', function () { startMode(current[current.length - 1].mode); }, 'resume', true, true);
       resume.classList.add('resume-drafts'); main.appendChild(resume);
     }
     previousGroups(drafts).forEach(function (group) {
@@ -255,9 +288,15 @@
       }, true));
       main.appendChild(notice);
     });
-    var queue = button('送信待ち ' + pending + '件', function () { navigate('queue'); }, true); queue.id = 'home-queue'; if (pending) queue.className = 'warning wide';
-    var links = el('div', { class: 'stack' }, [queue, button('送った記録', function () { navigate('history'); }, true), el('a', { class: 'button secondary', href: 'help.html', text: '使い方' }), button('名前・所属を変える', function () { navigate('profile'); }, true), button('合言葉を入れ直す', function () { navigate('login'); }, true)]);
-    main.appendChild(links);
+    var queue = button('', function () { navigate('queue'); }, true); queue.id = 'home-queue'; queue.className = 'queue-strip wide' + (pending ? ' warning' : '');
+    queue.append(S.icons.create('upload'), el('span', { id: 'home-queue-label' })); main.append(queue, el('h2', { class: 'menu-heading', text: 'メニュー' }));
+    var history = iconButton('送った記録', function () { navigate('history'); }, 'clock', true, true), help = iconButton('使い方', function () { navigate('help'); }, 'book', true, true);
+    history.classList.add('menu-row'); help.classList.add('menu-row');
+    var settingsTitle = el('h3', {}, [S.icons.create('settings'), '設定']);
+    var profileButton = button('名前・所属を変える', function () { navigate('profile'); }, true), codeButton = button('合言葉を入れ直す', function () { navigate('login'); }, true);
+    profileButton.appendChild(S.icons.create('right')); codeButton.appendChild(S.icons.create('right'));
+    var branches = el('div', { class: 'settings-branches' }, [profileButton, codeButton]);
+    main.appendChild(el('div', { class: 'stack' }, [history, help, el('section', { class: 'settings-card' }, [settingsTitle, branches])])); updateConnection();
   }
   function profileFields(parent) {
     var who = el('input', { id: 'who', maxlength: 40, autocomplete: 'name', value: profile.who || '' });
@@ -267,7 +306,7 @@
   }
   function showLogin(message) {
     heading('合言葉を入力');
-    var box = el('div', { class: 'stack' }), input = el('input', { id: 'code', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', inputmode: codeKind === 'digits' ? 'numeric' : 'text', maxlength: 128 });
+    var box = el('div', { class: 'form-card stack form-fields' }), input = el('input', { id: 'code', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', inputmode: codeKind === 'digits' ? 'numeric' : 'text', maxlength: 128 });
     input.value = code || ''; var error = paragraph(message || '', 'error'); error.setAttribute('role', 'alert');
     box.append(el('label', { for: 'code', text: '投稿の合言葉' }), input, error);
     var saveProfile = profileFields(box), submit = button('始める', async function () {
@@ -299,19 +338,20 @@
   }
   function renderField() {
     mode = 'field'; heading('写真・動画と場所', true);
-    main.appendChild(el('div', { class: 'row media-pickers' }, [picker('撮る', true), picker('写真を選ぶ', false), picker('動画', false, true)]));
+    main.appendChild(el('div', { class: 'media-pickers form-card' }, [picker('撮る', true), picker('写真を選ぶ', false), picker('動画', false, true)]));
     main.append(paragraph('', 'muted'), el('p', { id: 'photo-progress', role: 'status' }), el('div', { id: 'photo-list', class: 'thumb-list' }), el('p', { id: 'gps-status', text: validPoint(field) ? positionText(field) : '現在地を確認しています…', role: 'status' }));
-    var mapElement = el('div', { class: 'map', 'aria-label': '投稿する場所の地図' }); main.appendChild(mapElement);
+    var locationCard = el('section', { class: 'form-card stack' }), mapElement = el('div', { class: 'map', 'aria-label': '投稿する場所の地図' });
+    locationCard.append(root.document.getElementById('gps-status'), mapElement); main.appendChild(locationCard);
     var home = validPoint(field) ? Object.assign({}, field, { zoom: 16 }) : mapHome();
     map = S.mapbase.createMap(mapElement, Object.assign({}, home, { mobile: true, baseControl: 'above', onLocate: function (p) { manual = false; updateFieldPosition(p, false); } }));
     if (validPoint(field)) mapPin(field, true, function (p) { updateFieldPosition(p, true); });
     map.on('click', function (event) { updateFieldPosition({ lat: event.latlng.lat, lng: event.latlng.lng, acc: null }, true); });
-    main.appendChild(el('div', { class: 'row' }, [button('地図で場所を決める', function () { openPlace('field'); }, true), button('現在地に戻す', async function () {
+    locationCard.appendChild(el('div', { class: 'field-location-actions' }, [button('地図で場所を決める', function () { openPlace('field'); }, true), button('現在地に戻す', async function () {
       var activeMap = map;
       try { var p = await S.geo.acquire({}); if (activeMap !== map || view !== 'field') return; manual = false; updateFieldPosition(p, false); map.setView([p.lat, p.lng], 16); }
       catch (e) { S.dom.toast(S.geo.errorMessage(e)); }
     }, true)]));
-    var check = link('Googleマップで確認', validPoint(field) ? S.exporter.googleMapsUrl(field.lat, field.lng) : '#'); check.id = 'field-map-check'; check.hidden = !validPoint(field); main.appendChild(check);
+    var check = link('Googleマップで確認', validPoint(field) ? S.exporter.googleMapsUrl(field.lat, field.lng) : '#'); check.id = 'field-map-check'; check.hidden = !validPoint(field); locationCard.appendChild(check);
     main.appendChild(metadata(field, function () { setField({ cat: field.cat, urgent: field.urgent, note: field.note }); }));
     sendFooter(); renderPhotoList();
     S.geo.watch(function (point, error) {
@@ -321,7 +361,7 @@
   }
   function renderBatch() {
     mode = 'batch'; heading('1件ずつ場所を選ぶ', true);
-    main.append(el('div', { class: 'row media-pickers' }, [picker('写真を選ぶ', false), picker('動画', false, true)]), paragraph('写真・動画ごとに場所を選びます', 'muted'), el('p', { id: 'photo-progress', role: 'status' }), el('p', { id: 'missing-count', role: 'status' }), el('div', { id: 'photo-list', class: 'stack' }));
+    main.append(el('div', { class: 'media-pickers form-card' }, [picker('写真を選ぶ', false), picker('動画', false, true)]), paragraph('写真・動画ごとに場所を選びます', 'muted'), el('p', { id: 'photo-progress', role: 'status' }), el('p', { id: 'missing-count', role: 'status' }), el('div', { id: 'photo-list', class: 'stack' }));
     sendFooter(); renderPhotoList();
   }
   function sendFooter() {
@@ -332,7 +372,7 @@
   function renderPlace() {
     heading('場所を決める', true); main.classList.add('place-view');
     if (!target) { navigate(mode, true); return; }
-    var fields = el('div', { class: 'place-fields stack' }), landmarks = el('select', { id: 'landmark', 'aria-label': '目印から選ぶ' }, [el('option', { value: '', text: '目印から選ぶ' })]);
+    var fields = el('div', { class: 'place-fields form-card stack form-fields' }), landmarks = el('select', { id: 'landmark', 'aria-label': '目印から選ぶ' }, [el('option', { value: '', text: '目印から選ぶ' })]);
     (settings.landmarks || []).forEach(function (item, i) { landmarks.appendChild(el('option', { value: i, text: item.name })); });
     var input = el('textarea', { id: 'location-text', rows: 2, placeholder: '37.0412, 136.7790 または Googleマップのリンク' }), status = paragraph(picked ? positionText(picked) : '地図を押して場所を選ぶ'); status.setAttribute('role', 'status');
     var mapElement = el('div', { class: 'map place-map', 'aria-label': '場所を決める地図' });
@@ -360,7 +400,7 @@
       pick({ lat: parsed.lat, lng: parsed.lng, src: 'gmap' }, true);
     }, true);
     fields.append(el('label', { for: 'landmark', text: '目印から選ぶ' }), landmarks, el('label', { for: 'location-text', text: 'Googleマップの座標・リンク' }), input, read);
-    main.append(fields, mapElement, status, check, confirm);
+    main.append(fields, el('section', { class: 'form-card stack' }, [mapElement, status, check]), confirm);
     var home = picked ? Object.assign({}, picked, { zoom: 16 }) : mapHome();
     map = S.mapbase.createMap(mapElement, Object.assign({}, home, { mobile: true, baseControl: 'above', onLocate: function (p) { pick(p, true); } }));
     if (picked) pick(picked, false);
@@ -388,20 +428,26 @@
       return;
     }
     if (list.some(function (r) { return !farAway(r); })) return;
+    var sendingShown = false;
     submitting = true; S.geo.stop(); updateSendButton();
     main.querySelectorAll('button, input, textarea, select').forEach(function (node) { node.disabled = true; });
     try {
       await flush(); await S.outbox.enqueue(groupRecords(list));
       var ids = new Set(list.map(function (r) { return r.id; })); drafts = drafts.filter(function (r) { return !ids.has(r.id); });
-      result = { total: list.length, sent: 0, waiting: list.length, nos: [] };
-      submitting = false; navigate('sending', true);
+      var sendResult = { total: list.length, sent: 0, waiting: list.length, nos: [] }; result = sendResult;
+      submitting = false; navigate('sending', true); sendingShown = true;
       var delivered = [];
       try { if (!closed) { var outcome = await S.outbox.send(); delivered = outcome.sent; } } catch (e) { S.dom.toast(S.util.userMessage(e, '送信できませんでした。もう一度お試しください。')); }
       var history = (await S.outbox.all('history')).filter(function (r) { return ids.has(r.id); });
       var successful = new Map(); history.concat(delivered).forEach(function (r) { if (ids.has(r.id)) successful.set(r.id, r); });
-      result.sent = successful.size; result.waiting = list.length - successful.size; result.nos = Array.from(new Set(Array.from(successful.values()).map(function (r) { return r.no; }))).sort(function (a, b) { return a - b; });
-      if (view === 'sending') navigate('result', true);
-    } finally { submitting = false; if (view === 'field' || view === 'batch') render(); else updateSendButton(); }
+      sendResult.sent = successful.size; sendResult.waiting = list.length - successful.size; sendResult.nos = Array.from(new Set(Array.from(successful.values()).map(function (r) { return r.no; }))).sort(function (a, b) { return a - b; });
+      if (view === 'sending' && result === sendResult) navigate('result', true);
+      else S.dom.toast((sendResult.sent ? sendResult.sent + '枚 送信しました' : '') + (sendResult.waiting ? (sendResult.sent ? '。' : '') + sendResult.waiting + '枚は送信待ちです' : ''));
+    } finally {
+      if (!sendingShown) submitting = false;
+      // 送信画面へ移る前に失敗したときだけ、止めた入力欄を戻す。
+      if (!sendingShown && (view === 'field' || view === 'batch')) render(); else updateSendButton();
+    }
   }
   function renderSending() {
     heading('送信中');
@@ -426,7 +472,8 @@
     var version = recordsVersion;
     heading(history ? '送った記録' : '送信待ち', true);
     if (!history) {
-      main.appendChild(button('今すぐ送る', async function () { if (await refreshAuth()) { await S.outbox.send(); if (view === 'queue') render(); } }));
+      var sendNow = button('今すぐ送る', async function () { if (await refreshAuth()) { await S.outbox.send(); if (view === 'queue') render(); } });
+      sendNow.className = 'wide send-now'; main.appendChild(sendNow);
       if (closed) backup(main);
     }
     var listElement = el('div', { class: 'stack' }); main.appendChild(listElement);
@@ -462,16 +509,23 @@
   }
   function render() {
     cleanup(); S.dom.clear(main); main.className = '';
-    root.document.getElementById('disaster-name').textContent = settings && settings.disaster ? settings.disaster.name + (settings.disaster.kind === '訓練' ? '（訓練）' : '') : '';
-    var step = view === 'place' ? 1 : view === 'sending' || view === 'result' ? 2 : 0;
-    root.document.querySelectorAll('#steps span').forEach(function (node, index) {
-      if (index === step) { node.setAttribute('aria-current', 'step'); node.style.fontWeight = '700'; }
-      else { node.removeAttribute('aria-current'); node.style.fontWeight = '400'; }
+    if (!authenticated() && !['login', 'queue', 'history'].includes(view)) view = 'login';
+    main.dataset.view = view;
+    var card = root.document.getElementById('disaster-card'), known = authenticated() && view !== 'login';
+    card.hidden = !known; card.classList.toggle('compact', view !== 'home');
+    root.document.getElementById('disaster-name').textContent = known ? settings.disaster.name : '';
+    var badge = root.document.getElementById('disaster-badge'), training = known && settings.disaster.kind === '訓練';
+    badge.textContent = closed ? '受付停止中' : training ? '訓練モード' : '災害';
+    badge.className = 'disaster-badge' + (closed ? ' warning' : training ? ' training' : '');
+    var step = view === 'place' ? 1 : view === 'sending' || view === 'result' ? 2 : view === 'field' || view === 'batch' ? 0 : -1;
+    root.document.querySelectorAll('#steps li').forEach(function (node, index) {
+      if (index === step) node.setAttribute('aria-current', 'step');
+      else node.removeAttribute('aria-current');
     });
-    if (!settings && !['login', 'queue', 'history'].includes(view)) view = 'login';
+    if (postMenu) { postMenu.close(); postMenu.update(menuEntries()); }
     if (view === 'login') showLogin();
     else if (view === 'home') renderHome();
-    else if (view === 'profile') { heading('名前・所属を変える', true); var box = el('div', { class: 'stack' }), save = profileFields(box); box.appendChild(button('保存する', function () { save(); navigate('home', true); S.dom.toast('保存しました'); })); main.appendChild(box); }
+    else if (view === 'profile') { heading('名前・所属を変える', true); var box = el('div', { class: 'form-card stack form-fields' }), save = profileFields(box); box.appendChild(button('保存する', function () { save(); navigate('home', true); S.dom.toast('保存しました'); })); main.appendChild(box); }
     else if (view === 'field') renderField();
     else if (view === 'batch') renderBatch();
     else if (view === 'place') renderPlace();
@@ -479,12 +533,17 @@
     else if (view === 'result') renderResult();
     else if (view === 'queue' || view === 'history') renderRecords(view === 'history').catch(function (e) { S.dom.toast(S.util.userMessage(e, '保存した記録を読み込めませんでした。もう一度お試しください。')); });
     else { view = 'home'; render(); return; }
+    if (view === 'sending' || view === 'result') {
+      var summary = el('section', { class: 'form-card stack' });
+      Array.from(main.children).forEach(function (node) { if (node.tagName !== 'H2') summary.appendChild(node); }); main.appendChild(summary);
+    }
+    root.document.getElementById('pending-banner').hidden = view === 'home' || pending === 0;
     main.focus(); root.scrollTo(0, 0);
   }
   function handleReply(reply) {
     if (reply.ok) return;
     if (reply.error === 'code') { token = ''; navigate('login', true); var p = main.querySelector('[role=alert]'); if (p) p.textContent = '合言葉が変わりました。新しい合言葉を入れてください'; }
-    else if (reply.error === 'closed') { closed = true; announce('いまは投稿の受付をしていません'); }
+    else if (reply.error === 'closed') { closed = true; announce('いまは投稿の受付をしていません'); var badge = root.document.getElementById('disaster-badge'); badge.textContent = '受付停止中'; badge.className = 'disaster-badge warning'; }
     else if (reply.error === 'limit') announce('混み合っています。写真・動画は送信待ちに残っています。');
     else if (reply.error === 'locked') announce('しばらく確認できません（あと約' + reply.retryMinutes + '分）');
     else if (reply.error === 'bad') S.dom.toast(reply.message);
@@ -533,6 +592,13 @@
     linkUpdates.catch(function (e) { announce(S.util.userMessage(e, 'リンクを開き直せませんでした。もう一度お試しください。'), 'error'); });
   }
   async function initialize() {
+    // 受付確認・合言葉入りリンク・LINEの案内より先に、戻り先だけを取り除く。
+    var cleanUrl = new URL(root.location.href), requested = cleanUrl.searchParams.get('view');
+    if (cleanUrl.searchParams.has('view')) { cleanUrl.searchParams.delete('view'); root.history.replaceState(root.history.state, '', cleanUrl.href); }
+    postMenu = S.icons.menu(menuEntries(), function (next) { navigate(next); });
+    root.document.querySelectorAll('#steps li').forEach(function (node, index) { node.prepend(S.icons.create(['camera', 'pin', 'send'][index])); });
+    root.addEventListener('spm-connection', updateConnection); root.addEventListener('online', updateConnection); root.addEventListener('offline', updateConnection);
+    root.document.addEventListener('visibilitychange', updateConnection);
     readLinkCode();
     renderInApp();
     if (!S.api.getUrl()) { S.dom.clear(main); heading('設定が済んでいません'); main.appendChild(paragraph('受付の接続先が設定されていません。管理担当の方に確認してください。', 'error')); return; }
@@ -552,17 +618,19 @@
     root.addEventListener('spm-outbox', function (event) {
       pending = event.detail.count;
       var otherCount = event.detail.records.filter(isPrevious).length;
-      S.dom.banner('warning', pending ? '送信待ち ' + pending + '件（電波が戻ると自動で送ります）' + (otherCount ? '（前の受付の分 ' + otherCount + '件）' : '') : '', 'pending-banner');
-      var homeQueue = root.document.getElementById('home-queue'); if (homeQueue) { homeQueue.textContent = '送信待ち ' + pending + '件'; homeQueue.className = pending ? 'warning wide' : 'secondary'; }
+      S.dom.banner('warning', pending ? '送信待ち：' + pending + '件（自動で送ります）' + (otherCount ? '（前の受付の分 ' + otherCount + '件）' : '') : '', 'pending-banner');
+      if (view === 'home') root.document.getElementById('pending-banner').hidden = true;
+      updateConnection();
       if (view === 'queue' && !event.detail.sending) render();
     });
     await S.outbox.changed();
     await refreshReception();
+    if (['home', 'queue', 'history', 'profile', 'login'].includes(requested) && !(view === 'login' && ['home', 'profile'].includes(requested))) navigate(requested, true);
     root.addEventListener('hashchange', openChangedLink);
     // 起動中に別の合言葉入りリンクを開いた場合も取りこぼさない。
     openChangedLink();
     root.addEventListener('popstate', function (event) {
-      if (processing || submitting) { root.history.pushState({ spm: view, mode: mode }, '', root.location.href); S.dom.toast('保存しています。少しお待ちください。'); return; }
+      if (processing || submitting) { root.history.pushState({ spm: view, mode: mode }, '', root.location.href); S.dom.toast('保存が終わるまでお待ちください。'); return; }
       view = event.state && event.state.spm || 'home'; mode = event.state && event.state.mode || mode;
       if (view === 'sending') view = 'result';
       render();

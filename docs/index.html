@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex,nofollow">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org https://cyberjapandata.gsi.go.jp; media-src 'self' blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'none'; object-src 'none'">
-  <meta name="theme-color" content="#0b57d0">
+  <meta name="theme-color" content="#1f3556">
   <title>災害写真マップ｜投稿</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" href="icons/favicon.png">
@@ -18,6 +18,7 @@
   <script defer src="config.js"></script>
   <script defer src="js/util.js"></script>
   <script defer src="js/dom.js"></script>
+  <script defer src="js/icons.js"></script>
   <script defer src="js/api.js"></script>
   <script defer src="js/exif.js"></script>
   <script defer src="js/coords.js"></script>
@@ -29,8 +30,9 @@
   <script defer src="js/mapbase.js"></script>
   <script defer src="js/post.js"></script>
 </head>
-<body>
-  <header class="app-header"><h1>災害写真マップ</h1><p id="disaster-name"></p><p id="steps"><span>1 写真</span><span>2 場所</span><span>3 送る</span></p></header>
+<body class="post-page">
+  <header class="app-header"><h1>災害写真マップ</h1><button id="menu-toggle" type="button" aria-label="メニュー" aria-expanded="false" aria-controls="post-menu"></button><nav id="post-menu" aria-label="メニュー" hidden></nav></header>
+  <section id="disaster-card" class="disaster-card" aria-label="受付中の災害" hidden><div class="disaster-summary"><span id="disaster-badge" class="disaster-badge"></span><p id="disaster-name"></p></div><ol id="steps"><li>1 写真</li><li>2 場所</li><li>3 送る</li></ol></section>
   <div id="in-app" class="banner warning" hidden></div>
   <div id="banner" role="status" aria-live="polite" hidden></div>
   <div id="pending-banner" role="status" aria-live="polite" hidden></div>

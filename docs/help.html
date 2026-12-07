@@ -6,14 +6,20 @@
   <meta name="robots" content="noindex,nofollow">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org https://cyberjapandata.gsi.go.jp; connect-src 'self' https://script.google.com https://script.googleusercontent.com; worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'none'; object-src 'none'">
   <title>災害写真マップ｜使い方</title>
+  <meta name="theme-color" content="#1f3556">
   <link rel="icon" type="image/png" href="icons/favicon.png">
   <link rel="stylesheet" href="fonts/noto-sans-jp/noto-sans-jp.css">
   <link rel="stylesheet" href="css/common.css">
   <link rel="stylesheet" href="css/post.css">
+  <script defer src="js/util.js"></script>
+  <script defer src="js/outbox.js"></script>
+  <script defer src="js/icons.js"></script>
 </head>
-<body>
+<body class="post-page help-page">
+  <header class="app-header no-print"><h1>災害写真マップ</h1><button id="menu-toggle" type="button" aria-label="メニュー" aria-expanded="false" aria-controls="post-menu"></button><nav id="post-menu" aria-label="メニュー" hidden></nav></header>
+  <section id="disaster-card" class="disaster-card compact no-print" aria-label="受付中の災害" hidden><div class="disaster-summary"><span id="disaster-badge" class="disaster-badge"></span><p id="disaster-name"></p></div><ol id="steps"><li>1 写真</li><li>2 場所</li><li>3 送る</li></ol></section>
   <main class="help">
-    <a class="button secondary no-print" href="index.html">投稿ページへ戻る</a>
+    <a class="button secondary back no-print" href="index.html">投稿ページへ戻る</a>
     <h1>使い方</h1>
     <section><h2>写真・場所・送信</h2>
       <ol><li>配られたリンク・QRコードで開きます。合言葉を入力。名前・所属はなくても使えます。</li><li>現地では「現在地で送る」で写真・動画を選びます。現在地が自動で入ります。地図と精度を確認し、ずれは地図で直します。</li><li>区分を選び、「送る」を押します。至急・コメントも付けられます。受付番号が出れば送信済みです。</li></ol>

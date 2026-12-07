@@ -1,11 +1,11 @@
 (function (root) {
 'use strict';
-const CACHE_VERSION = 'spm-1.4.0';
+const CACHE_VERSION = 'spm-1.5.0';
 const APP_CACHE = CACHE_VERSION;
 const APP_FILES = [
   './index.html', './help.html', './config.js', './css/common.css', './css/post.css',
   './fonts/noto-sans-jp/noto-sans-jp.css',
-  './js/util.js', './js/dom.js', './js/api.js', './js/exif.js', './js/coords.js',
+  './js/util.js', './js/dom.js', './js/icons.js', './js/api.js', './js/exif.js', './js/coords.js',
   './js/export.js', './js/geo.js', './js/photo.js', './js/video.js', './js/outbox.js', './js/mapbase.js', './js/post.js',
   './vendor/leaflet/leaflet.js', './vendor/leaflet/leaflet.css',
   './vendor/leaflet/images/layers.png', './vendor/leaflet/images/layers-2x.png',
