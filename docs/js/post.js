@@ -216,13 +216,26 @@
   }
   async function changeCardLocation(record, patch, actionName) {
     var scroll = { x: root.scrollX, y: root.scrollY };
-    Object.assign(record, patch); await persist(record);
-    if (view !== 'batch') return;
-    renderPhotoList();
-    var card = root.document.getElementById('card-' + record.id), trigger = card && card.querySelector('[data-location-action="' + actionName + '"]');
-    if (trigger) trigger.focus({ preventScroll: true });
-    root.scrollTo(scroll.x, scroll.y);
-    root.requestAnimationFrame(function () { if (view === 'batch' && trigger && trigger.isConnected) root.scrollTo(scroll.x, scroll.y); });
+    Object.assign(record, patch);
+    // 操作したカードだけを同期的に更新する。保存後の全件描き直しや次のフレームの
+    // スクロール復元は、次に触った部品の位置・フォーカスを奪うことがある。
+    var card = root.document.getElementById('card-' + record.id);
+    if (view === 'batch' && card) {
+      var located = validPoint(record) || record.src === 'none';
+      card.classList.toggle('unset', !located);
+      var label = card.querySelector('.photo-card-location'), check = card.querySelector('[data-location-check]');
+      label.textContent = positionText(record); label.className = 'photo-card-location ' + (located ? 'success' : 'error');
+      check.hidden = !validPoint(record);
+      if (!check.hidden) check.href = S.exporter.googleMapsUrl(record.lat, record.lng);
+      var list = currentDrafts(), next = list[list.indexOf(record) + 1];
+      var nextCard = next && root.document.getElementById('card-' + next.id);
+      if (nextCard) nextCard.querySelector('[data-location-action="same"]').disabled = !validPoint(record);
+      updateSendButton();
+      var trigger = card.querySelector('[data-location-action="' + actionName + '"]');
+      if (trigger) trigger.focus({ preventScroll: true });
+      root.scrollTo(scroll.x, scroll.y);
+    }
+    await persist(record);
   }
   function renderPhotoList() {
     var container = root.document.getElementById('photo-list'); if (!container) return;
@@ -236,7 +249,7 @@
       }
       var located = validPoint(record) || record.src === 'none';
       var card = el('article', { id: 'card-' + record.id, class: 'photo-card stack' + (located ? '' : ' unset'), tabindex: '-1' });
-      var locationLabel = paragraph(positionText(record), located ? 'success' : 'error');
+      var locationLabel = paragraph(positionText(record), 'photo-card-location ' + (located ? 'success' : 'error'));
       var choose = iconButton('場所を決める', function () { openPlace(record.id); }, 'pin');
       var same = button('前と同じ場所', async function () {
         var prev = list[index - 1];
@@ -250,7 +263,8 @@
       preview.appendChild(image(record));
       var info = el('div', { class: 'photo-card-info' }, [el('h3', { text: name + ' ' + (index + 1) }), paragraph('撮影日時：' + record.shot + (record.exif && record.exif.takenAt ? '' : '（ファイルの日時）')), locationLabel]);
       card.append(el('div', { class: 'photo-card-heading' }, [preview, info]), choose);
-      if (validPoint(record)) card.appendChild(link('Googleマップで確認', S.exporter.googleMapsUrl(record.lat, record.lng)));
+      var check = link('Googleマップで確認', validPoint(record) ? S.exporter.googleMapsUrl(record.lat, record.lng) : '#');
+      check.dataset.locationCheck = ''; check.hidden = !validPoint(record); card.appendChild(check);
       card.append(el('div', { class: 'location-options' }, [same, unknown]), metadata(record, function () { persist(record); }), button('この' + name + 'を外す', function () { return deleteDraft(record); }, true));
       container.appendChild(card);
     });

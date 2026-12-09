@@ -37,7 +37,8 @@
   function progress(entry, value) { entry.progress = value; entry.listeners.forEach(function (listener) { listener(value); }); }
   async function fetchEntry(entry) {
     var blob;
-    if (entry.kind !== 'video') {
+    if (S.pc) blob = await S.pc.blob(entry.d, entry.id);
+    if (!S.pc && entry.kind !== 'video') {
       var reply = await run('photo', entry, function () { return S.admin.request('photo', { d: entry.d, id: entry.id }); });
       if (entry.dead) throw stoppedError();
       if (!reply.ok && reply.error === 'video') entry.kind = 'video';
@@ -46,7 +47,7 @@
         blob = new Blob([S.share.mediaBytes(reply.b64)], { type: reply.mime });
       }
     }
-    if (entry.kind === 'video') blob = await S.share.fetchMedia(entry.d, entry.id, function (value) { progress(entry, value); }, function () { return entry.dead; }, entry);
+    if (!S.pc && entry.kind === 'video') blob = await S.share.fetchMedia(entry.d, entry.id, function (value) { progress(entry, value); }, function () { return entry.dead; }, entry);
     if (entry.dead || !blob) throw stoppedError();
     entry.blob = blob; entry.mime = blob.type; entry.url = root.URL.createObjectURL(blob); entry.used = ++clock; size += blob.size;
     trim(); return entry;

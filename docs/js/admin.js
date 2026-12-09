@@ -21,7 +21,7 @@
       result.count = value.count; result.active = value.active === true;
       // 1.3.0のviewsは分割数だけを引き継ぐ。壊れた枠は通常の地図から始める。
       if (Array.isArray(value.maps)) result.maps = value.maps.slice(0, 4).map(function (view) {
-        return view && typeof view.lat === 'number' && Number.isFinite(view.lat) && Math.abs(view.lat) <= 90 && typeof view.lng === 'number' && Number.isFinite(view.lng) && Math.abs(view.lng) <= 180 && Number.isInteger(view.zoom) && view.zoom >= 9 && view.zoom <= 19 && ['osm', 'photo', 'gsiStd'].includes(view.base) ? { lat: view.lat, lng: view.lng, zoom: view.zoom, base: view.base } : null;
+        return view && typeof view.lat === 'number' && Number.isFinite(view.lat) && Math.abs(view.lat) <= 90 && typeof view.lng === 'number' && Number.isFinite(view.lng) && Math.abs(view.lng) <= 180 && Number.isInteger(view.zoom) && view.zoom >= 9 && view.zoom <= 19 && ['osm', 'photo', 'gsiStd'].concat(S.pc ? ['offline'] : []).includes(view.base) ? { lat: view.lat, lng: view.lng, zoom: view.zoom, base: view.base } : null;
       });
     } catch (e) { /* 保存が無ければ2分割で始める。 */ }
     return result;
@@ -75,6 +75,10 @@
   }
   function targets() { var posts = filtered(); return state.selected.size ? posts.filter(function (p) { return state.selected.has(p.pid); }) : posts; }
   function currentDisaster() { return state.disasters.find(function (d) { return d.id === state.d; }); }
+  function canDisplay(d) { return !!d && (!!S.pc || d.state !== '削除済み'); }
+  function firstDisplayable() {
+    return state.disasters.find(function (d) { return canDisplay(d) && state.settings.current && d.id === state.settings.current.id; }) || state.disasters.find(canDisplay);
+  }
   function isCurrent() { return !!state.settings.current && state.settings.current.id === state.d; }
   function persist() {
     if (!store || !state.token) return;
@@ -92,19 +96,40 @@
   }
   function renderHeader() {
     var select = byId('disaster-select'); dom.clear(select);
+    var empty = !state.disasters.some(canDisplay);
+    if (empty) select.appendChild(el('option', { value: '', disabled: true, text: '表示できる災害はありません' }));
     var defs = [['受付中', function (d) { return state.settings.current && d.id === state.settings.current.id; }], ['過去の災害', function (d) { return d.kind !== '訓練' && (!state.settings.current || d.id !== state.settings.current.id); }], ['訓練', function (d) { return d.kind === '訓練' && (!state.settings.current || d.id !== state.settings.current.id); }]];
     defs.forEach(function (def) {
       var list = state.disasters.filter(def[1]); if (!list.length) return;
       var group = el('optgroup', { label: def[0] });
-      list.forEach(function (d) { group.appendChild(el('option', { value: d.id, text: d.name + '（' + String(d.start).slice(0, 10) + '〜' + String(d.end || '').slice(0, 10) + '・' + d.posts + '件）' })); });
+      list.forEach(function (d) { group.appendChild(el('option', { value: d.id, disabled: !canDisplay(d), text: d.name + (d.state === '削除済み' ? '（削除済み・PC版の控えで見る）' : '') + '（' + String(d.start).slice(0, 10) + '〜' + String(d.end || '').slice(0, 10) + '・' + d.posts + '件）' })); });
       select.appendChild(group);
     });
-    select.value = state.d; select.disabled = !state.disasters.length;
+    select.value = empty ? '' : state.d; select.disabled = !state.disasters.length;
+    var emptyNotice = byId('disaster-empty');
+    emptyNotice.hidden = !!S.pc || !empty;
+    emptyNotice.textContent = emptyNotice.hidden ? '' : '表示できる災害はありません。削除済みの災害は PC版の控えで見られます';
+    if (empty) { dom.banner('warning', '', 'current-banner'); byId('load-state').textContent = ''; }
     var accepting = state.settings.accepting, badge = byId('acceptance');
     badge.textContent = accepting ? '受付中' : '停止中'; badge.className = 'badge ' + (accepting ? 'accepting' : 'warning');
     var d = currentDisaster();
     dom.banner('warning', d && !isCurrent() ? '過去の災害『' + d.name + '』を表示中（新しい投稿はここには入りません）' : '', 'past-banner');
-    versionNotice();
+    if (!S.pc) { versionNotice(); cloudNotice(); }
+  }
+  function cloudNotice() {
+    var d = currentDisaster(), host = byId('cloud-notice');
+    if (!host) return;
+    state.disasters.filter(function (entry) { return entry.state === '削除済み'; }).forEach(function (entry) {
+      S.mediaCache.prune(entry.id, new Set()); state.caches.delete(entry.id);
+    });
+    var dismissed = d && stored(storageFor('localStorage'), 'spm-cloud-notice:' + d.id) === 'closed';
+    dom.clear(host); host.hidden = !d || dismissed || d.state === '削除済み' || (isCurrent() && state.settings.accepting);
+    if (host.hidden) return;
+    var close = el('button', { type: 'button', class: 'secondary', text: '閉じる' });
+    close.addEventListener('click', function () {
+      host.hidden = true; try { root.localStorage.setItem('spm-cloud-notice:' + d.id, 'closed'); } catch (e) { /* この画面では閉じる。 */ }
+    });
+    host.append(el('span', { text: 'この災害の写真・記録はクラウドに残っています。PC版で取り込み、確かめてから消してください' }), close);
   }
   function render() {
     if (!state.token) return;
@@ -142,7 +167,7 @@
   }
   async function request(action, payload, options) {
     var token = state.token, epoch = state.epoch;
-    var reply = await S.api(action, Object.assign({}, payload, { token: token }), options);
+    var reply = await (S.pc ? S.pc.request : S.api)(action, Object.assign({}, payload, { token: token }), options);
     if (epoch !== state.epoch || token !== state.token) return { ok: false, error: 'stale', message: '操作を終了しました。' };
     if (reply.error === 'auth') logout('もう一度パスワードを入れてください。');
     return reply;
@@ -191,6 +216,7 @@
     if (reply.error === 'stale' || !state.token) return;
     if (!reply.ok) {
       if (state.d === id) byId('load-state').textContent = reply.message;
+      if (reply.error === 'purged') { S.mediaCache.prune(id, new Set()); state.caches.delete(id); await refreshState(); }
       if (reply.error === 'network' || reply.error === 'server') dom.banner('error', 'サーバーに接続できません（自動でやり直します）', 'connection-banner');
       return;
     }
@@ -202,7 +228,7 @@
     }
   }
   function schedule() {
-    root.clearTimeout(timer); if (!state.token) return;
+    root.clearTimeout(timer); if (!state.token || S.pc) return;
     var seconds = document.hidden ? 60 : S.api.pollSeconds(state.settings.pollSeconds || 20);
     timer = root.setTimeout(async function () {
       await load(false);
@@ -220,8 +246,18 @@
       }
       var previous = (state.settings.current || {}).id || '';
       state.settings = reply.settings; state.disasters = reply.disasters; state.version = reply.version;
-      if (previous !== ((state.settings.current || {}).id || '')) dom.banner('warning', '受付中の災害が変わりました。表示する災害は「表示する災害・訓練」で選び直してください。', 'current-banner');
+      var selectionChanged = !S.pc && !canDisplay(currentDisaster());
+      if (selectionChanged) {
+        if (state.d) { S.mediaCache.prune(state.d, new Set()); state.caches.delete(state.d); }
+        S.adminViews.close(); state.selected.clear();
+        state.d = (firstDisplayable() || {}).id || '';
+        S.adminMap.resetView();
+      }
+      var current = (state.settings.current || {}).id || '';
+      if (selectionChanged || !current) dom.banner('warning', '', 'current-banner');
+      else if (previous !== current) dom.banner('warning', '受付中の災害が変わりました。表示する災害は「表示する災害・訓練」で選び直してください。', 'current-banner');
       persist(); render(); S.adminViews.refreshSettings(); schedule();
+      if (selectionChanged && state.d) await load(false);
       dom.banner('error', '', 'connection-banner');
       return true;
     })();
@@ -230,11 +266,11 @@
   }
   function scheduleState() {
     root.clearTimeout(stateTimer);
-    if (!state.token || document.hidden) return;
+    if (!state.token || document.hidden || S.pc) return;
     stateTimer = root.setTimeout(async function () { await refreshState(); scheduleState(); }, 60000);
   }
   async function switchDisaster(id) {
-    if (!state.token) return;
+    if (!state.token || !canDisplay(state.disasters.find(function (d) { return d.id === id; }))) return;
     S.adminViews.close(); S.adminMap.cancelEdit();
     S.mediaCache.clear(); state.d = id; state.selected.clear(); S.adminMap.resetView();
     render(); if (cache().loaded) S.adminMap.initialView(groups()); persist(); await load(false); schedule();
@@ -337,7 +373,7 @@
     byId('login').hidden = true; byId('admin-app').hidden = false; document.body.classList.add('admin-active');
     S.adminMap.init(); setView(state.view); await load(false); if (!state.token) return;
     await refreshState(); if (!state.token) return;
-    await syncPostPage(); schedule(); scheduleState();
+    if (!S.pc) await syncPostPage(); schedule(); scheduleState();
   }
   async function login(event) {
     event.preventDefault(); var button = byId('login-button'); button.disabled = true; byId('login-error').textContent = '';
@@ -351,14 +387,14 @@
     clearStored(); state.epoch++; state.token = reply.token; state.settings = reply.settings; state.disasters = reply.disasters; state.version = reply.version;
     store = storageFor(byId('remember').checked ? 'localStorage' : 'sessionStorage');
     if (!store) dom.toast('このPCではログインした状態を記憶できません。画面を開いている間は使えます。');
-    state.d = state.settings.current ? state.settings.current.id : state.disasters.length ? state.disasters[0].id : '';
+    state.d = (firstDisplayable() || {}).id || '';
     persist(); setView(state.view); await enter();
   }
   async function init() {
     byId('app-name').textContent = root.SPM_CONFIG.appName;
     S.adminViews.init();
     byId('login-form').addEventListener('submit', function (event) { login(event).catch(function () { byId('login-button').disabled = false; byId('login-error').textContent = '画面の準備ができませんでした。全部読み直してください。'; }); });
-    byId('logout').addEventListener('click', function () { logout(); });
+    byId('logout').addEventListener('click', function () { if (S.pc) S.pc.home(); else logout(); });
     byId('disaster-select').addEventListener('change', function (event) { switchDisaster(event.target.value); });
     byId('reload').addEventListener('click', async function () { var button = byId('reload'); button.disabled = true; try { if (await refreshState()) await load(true); scheduleState(); } finally { button.disabled = false; } });
     document.querySelectorAll('[data-view]').forEach(function (button) { button.addEventListener('click', function () { setView(button.dataset.view); }); });
@@ -369,6 +405,7 @@
     byId('new-notice').addEventListener('click', function () { var p = filtered().find(function (item) { return state.unread.has(state.d + ':' + item.pid); }); if (p) S.adminMap.focus(p.pid); });
     document.addEventListener('visibilitychange', function () { schedule(); scheduleState(); S.mediaCache.resume(); if (!document.hidden) { prefetchRecent(); refreshState(); } });
     root.addEventListener('online', function () { if (isCurrent()) load(false); schedule(); });
+    if (S.pc) { await S.pc.init(); return; }
     if (!S.api.getUrl()) { byId('login-error').textContent = '設定が済んでいません（config.js に GAS の URL を入れてください）'; byId('login-button').disabled = true; return; }
     var snapshot;
     for (var storage of [storageFor('sessionStorage'), storageFor('localStorage')]) {
@@ -383,6 +420,12 @@
       await enter();
     }
   }
-  S.admin = { state: state, byId: byId, cache: cache, groups: groups, filtered: filtered, targets: targets, currentDisaster: currentDisaster, isCurrent: isCurrent, render: render, setView: setView, hasView: hasView, saveSplit: saveSplit, setSplitCount: setSplitCount, testSound: testSound, request: request, update: update, remove: remove, configure: configure, refreshState: refreshState, photo: photo, hover: hover, prefetchPost: prefetchPost, prefetchItem: prefetchItem, enablePrefetch: enablePrefetch, markOpened: markOpened, enableSound: enableSound, switchDisaster: switchDisaster };
+  async function openLocal(record) {
+    S.adminMap.destroy(); state.view = 'map'; state.split.active = false;
+    state.epoch++; state.token = 'local'; state.caches.clear(); S.mediaCache.clear();
+    state.d = record.disaster.id; state.disasters = [record.disaster]; state.settings = Object.assign({}, record.settings, { current: null, accepting: false });
+    state.version = record.version; await enter();
+  }
+  S.admin = { openLocal: openLocal, state: state, byId: byId, cache: cache, groups: groups, filtered: filtered, targets: targets, currentDisaster: currentDisaster, isCurrent: isCurrent, render: render, setView: setView, hasView: hasView, saveSplit: saveSplit, setSplitCount: setSplitCount, testSound: testSound, request: request, update: update, remove: remove, configure: configure, refreshState: refreshState, photo: photo, hover: hover, prefetchPost: prefetchPost, prefetchItem: prefetchItem, enablePrefetch: enablePrefetch, markOpened: markOpened, enableSound: enableSound, switchDisaster: switchDisaster };
   document.addEventListener('DOMContentLoaded', function () { init().catch(function () { byId('login-error').textContent = '画面の準備ができませんでした。ページを読み直してください。'; }); });
 })(typeof window !== 'undefined' ? window : globalThis);

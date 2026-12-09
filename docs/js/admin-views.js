@@ -84,7 +84,7 @@
   function listView(posts) {
     var area = S.admin.byId('list-view'); dom.clear(area);
     var selected = posts.filter(function (p) { return S.admin.state.selected.has(p.pid); });
-    if (selected.length) {
+    if (selected.length && !S.pc) {
       var d = S.admin.state.d, photos = [];
       selected.forEach(function (p) { photos.push.apply(photos, p.photos); });
       area.appendChild(el('div', { class: 'list-remove-tools row' }, [button('選んだ投稿を削除（' + selected.length + '件）', function () { confirmRemove(photos, d); }, 'danger')]));
@@ -217,7 +217,7 @@
     var driveLink = el('a', { target: '_blank', rel: 'noopener', text: 'Googleドライブで開く' });
     // ナビゲーションのたびに表示中のファイルへリンクを合わせる。
     function updateDrive() {
-      var photo = post.photos[index]; driveLink.hidden = !photo.fileId;
+      var photo = post.photos[index]; driveLink.hidden = !!S.pc || !photo.fileId;
       if (photo.fileId) driveLink.href = 'https://drive.google.com/file/d/' + encodeURIComponent(photo.fileId) + '/view'; else driveLink.removeAttribute('href');
     }
     var mediaColumn = el('div', { class: 'detail-media stack' }, [photoArea, el('div', { class: 'row photo-navigation' }, [previous, photoCount, next]), driveLink, shot]);
@@ -226,7 +226,8 @@
     if (S.adminMap.located(post)) {
       var mapElement = el('div', { class: 'detail-map', 'aria-label': '投稿の場所の地図' }); mapColumn.appendChild(mapElement);
       miniMap = root.L.map(mapElement, { zoomAnimation: false, fadeAnimation: false, minZoom: 9, maxZoom: 19 }).setView([post.lat, post.lng], 17, { animate: false });
-      root.L.tileLayer(root.SPM_CONFIG.tiles.osm, { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(miniMap);
+      if (S.pc) S.pc.offlineLayer().addTo(miniMap);
+      else root.L.tileLayer(root.SPM_CONFIG.tiles.osm, { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(miniMap);
       root.L.circleMarker([post.lat, post.lng], { radius: 9, color: S.adminMap.color(post.cat), fillColor: S.adminMap.color(post.cat), fillOpacity: 1, weight: 3 }).addTo(miniMap);
       root.requestAnimationFrame(function () { if (!box.closed && miniMap) miniMap.invalidateSize({ animate: false }); });
       mapColumn.append(button('大きな地図で見る', function () { close(); S.adminMap.focus(pid); }, 'secondary'), el('a', { href: S.exporter.googleMapsUrl(post.lat, post.lng), target: '_blank', rel: 'noopener', text: 'Googleマップで開く' }));
@@ -258,7 +259,7 @@
       var photo = post.photos[index];
       confirmRemove([photo], d, reopen, function () { detail(pid, photo.id); });
     }, 'danger');
-    box.body.appendChild(el('div', { class: 'detail-remove-tools stack' }, [removeOne, button('この投稿をまるごと削除（写真・動画 ' + post.photos.length + '件）', function () { confirmRemove(post.photos, d, null, function () { detail(pid, post.photos[index].id); }); }, 'danger')]));
+    if (!S.pc) box.body.appendChild(el('div', { class: 'detail-remove-tools stack' }, [removeOne, button('この投稿をまるごと削除（写真・動画 ' + post.photos.length + '件）', function () { confirmRemove(post.photos, d, null, function () { detail(pid, post.photos[index].id); }); }, 'danger')]));
     box.refreshDetail = function () {
       var current = S.admin.groups().find(function (p) { return p.pid === pid; });
       if (!current) { close(); return; }
@@ -272,6 +273,7 @@
     showPhoto();
   }
   function folderLinks(settings) {
+    if (S.pc) return el('div');
     var row = el('div', { class: 'row' });
     [['写真のフォルダを開く（Googleドライブ）', settings.rootFolderUrl], ['受付中の災害の写真フォルダ', settings.currentFolderUrl]].forEach(function (entry) {
       if (/^https:\/\/drive\.google\.com\//.test(entry[1] || '')) row.appendChild(el('a', { href: entry[1], target: '_blank', rel: 'noopener', text: entry[0] }));
@@ -373,8 +375,9 @@
       }
       if (cancelled) return;
       message.textContent = 'ZIPを作成しています…';
-      await new Promise(function (resolve) { root.setTimeout(resolve, 0); }); if (cancelled) return;
-      var archive = S.zip.makeZip(entries); if (cancelled) return;
+      if (S.pc) await S.pcHash.yieldTask();
+      else await new Promise(function (resolve) { root.setTimeout(resolve, 0); }); if (cancelled) return;
+      var archive = S.pc ? await S.zip.makeZipAsync(entries, S.pcHash.yieldTask, function () { return cancelled; }) : S.zip.makeZip(entries); if (cancelled) return;
       S.share.download(new Blob([archive], { type: 'application/zip' }), exportName('zip', disaster)); message.textContent = photos.length + '件のZIPを保存しました。';
     } catch (e) { if (!cancelled) { message.textContent = S.util.userMessage(e, '保存できませんでした。もう一度出力からやり直してください。'); message.className = 'error'; } }
   }

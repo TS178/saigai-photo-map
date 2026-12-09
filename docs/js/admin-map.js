@@ -105,6 +105,16 @@
     function initialView(posts) {
       if (!map || !needsView || options.pane || S.admin.byId('map-view').hidden) return;
       needsView = false;
+      if (S.pc) {
+        map.invalidateSize({ animate: false });
+        var localPoints = posts.filter(located).map(function (p) { return [p.lat, p.lng]; });
+        if (localPoints.length) map.fitBounds(localPoints, { padding: [70, 110], maxZoom: 16, animate: false });
+        else if (root.SPM_TOWN_MAP && root.SPM_TOWN_MAP.bbox) {
+          var bounds = root.SPM_TOWN_MAP.bbox;
+          map.fitBounds([[bounds[0], bounds[1]], [bounds[2], bounds[3]]], { padding: [20, 20], animate: false });
+        }
+        return;
+      }
       var home = S.admin.state.settings.map;
       if (home) map.setView([home.lat, home.lng], home.zoom, { animate: false });
       else {
