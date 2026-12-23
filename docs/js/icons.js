@@ -20,7 +20,15 @@
     close: ['M5 5l14 14M19 5L5 19'],
     left: ['M20 12H4m7-7-7 7 7 7'],
     right: ['M9 5l7 7-7 7'],
-    resume: ['M4 10a9 9 0 1 1 1 9', 'M4 3v7h7', 'M12 7v6l4 2']
+    resume: ['M4 10a9 9 0 1 1 1 9', 'M4 3v7h7', 'M12 7v6l4 2'],
+    tiles: ['M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z'],
+    list: ['M8 5h13 M8 12h13 M8 19h13 M3 5h.01 M3 12h.01 M3 19h.01'],
+    split: ['M3 4h18v16H3z M12 4v16 M12 12h9'],
+    filter: ['M3 4h18l-7 8v6l-4 2v-8z'],
+    export: ['M12 3v12m-5-5 5 5 5-5', 'M3 15v6h18v-6'],
+    print: ['M6 8V3h12v5 M6 17H3V8h18v9h-3', 'M6 14h12v7H6z M17 11h1'],
+    reload: ['M20 10a8 8 0 1 0 0 6', 'M20 4v6h-6'],
+    logout: ['M11 4H4v16h7', 'M9 12h12m-4-4 4 4-4 4']
   };
   function icon(name) {
     var svg = root.document.createElementNS('http://www.w3.org/2000/svg', 'svg');

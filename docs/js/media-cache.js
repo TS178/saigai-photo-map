@@ -34,10 +34,13 @@
   }
   function clear() { entries.forEach(drop); resume(); }
   function prune(d, ids) { entries.forEach(function (e) { if (e.d === d && !ids.has(e.id)) drop(e); }); resume(); }
+  // @web-only
   function progress(entry, value) { entry.progress = value; entry.listeners.forEach(function (listener) { listener(value); }); }
+  // @end-web-only
   async function fetchEntry(entry) {
     var blob;
     if (S.pc) blob = await S.pc.blob(entry.d, entry.id);
+    // @web-only
     if (!S.pc && entry.kind !== 'video') {
       var reply = await run('photo', entry, function () { return S.admin.request('photo', { d: entry.d, id: entry.id }); });
       if (entry.dead) throw stoppedError();
@@ -48,6 +51,7 @@
       }
     }
     if (!S.pc && entry.kind === 'video') blob = await S.share.fetchMedia(entry.d, entry.id, function (value) { progress(entry, value); }, function () { return entry.dead; }, entry);
+    // @end-web-only
     if (entry.dead || !blob) throw stoppedError();
     entry.blob = blob; entry.mime = blob.type; entry.url = root.URL.createObjectURL(blob); entry.used = ++clock; size += blob.size;
     trim(); return entry;
@@ -77,5 +81,9 @@
   }
   function get(d, photo, priority) { var handle = acquire(d, photo, priority); return handle.promise.finally(handle.release); }
   // state.photosの従来の参照先も、URLを確実に破棄するこの窓口へ集約する。
-  S.mediaCache = { acquire: acquire, get: get, run: run, resume: resume, clear: clear, prune: prune, has: function (key) { return entries.has(key); } };
+  function peek(d, id) {
+    var entry = entries.get(d + ':' + id);
+    return entry && entry.blob;
+  }
+  S.mediaCache = { acquire: acquire, get: get, run: run, resume: resume, clear: clear, prune: prune, peek: peek, has: function (key) { return entries.has(key); } };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -3,26 +3,34 @@
   root.SPM = root.SPM || {};
   function createMap(element, options) {
     options = options || {};
-    var L = root.L, dom = root.SPM.dom, el = dom.el, config = root.SPM_CONFIG, layers = {}, current = null, opened = 0, dot, circle, removed = false;
-    var map = L.map(element, { closePopupOnClick: false, zoomControl: true, minZoom: 9, maxZoom: 19 }).setView([options.lat, options.lng], Math.min(19, Math.max(9, options.zoom || 13)), { animate: false });
+    var L = root.L, el = root.SPM.dom.el, opened = 0;
+    var map = L.map(element, { closePopupOnClick: false, zoomControl: true, minZoom: 9, maxZoom: 19, attributionControl: !root.SPM.pc }).setView([options.lat, options.lng], Math.min(19, Math.max(9, options.zoom || 13)), { animate: false });
+    function rippleMarker(marker) {
+      var node = marker.getElement(); if (!node) return;
+      var ripple = el('span', { class: 'marker-ripple', 'aria-hidden': 'true' }); node.appendChild(ripple);
+      root.setTimeout(function () { ripple.remove(); }, 2800);
+    }
+    if (root.SPM.pc) {
+      root.SPM.pc.offlineLayer().addTo(map);
+      map.on('popupopen', function () { opened = Date.now(); });
+      map.on('click', function () { if (Date.now() - opened >= 700) map.closePopup(); });
+      map.spm = { getBase: function () { return 'offline'; }, switchBase: function () {}, rippleMarker: rippleMarker };
+      return map;
+    }
+    // @web-only
+    var dom = root.SPM.dom, config = root.SPM_CONFIG, layers = {}, current = null, dot, circle, removed = false;
     var osmCredit = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
     var gsiCredit = '<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>';
     var notice = el('div', { class: 'photo-notice', text: '拡大すると航空写真になります', hidden: true });
     element.appendChild(notice);
     function makeLayer(name) {
       if (layers[name]) return layers[name];
-      if (name === 'offline' && root.SPM.pc) layers[name] = root.SPM.pc.offlineLayer();
-      else if (name === 'photo') layers[name] = L.layerGroup([
+      if (name === 'photo') layers[name] = L.layerGroup([
         L.tileLayer(config.tiles.osm, { minZoom: 9, maxZoom: 13, attribution: osmCredit }),
         L.tileLayer(config.tiles.photo, { minZoom: 14, maxNativeZoom: 18, maxZoom: 19, attribution: gsiCredit + '（全国最新写真）・GRUS画像（© Axelspace）' })
       ]);
       else if (name === 'gsiStd') layers[name] = L.tileLayer(config.tiles.gsiStd, { minZoom: 9, maxNativeZoom: 18, maxZoom: 19, attribution: gsiCredit });
       else layers[name] = L.tileLayer(config.tiles.osm, { minZoom: 9, maxZoom: 19, attribution: osmCredit });
-      if (root.SPM.pc && name !== 'offline') {
-        var failed = function () { if (!removed && current === name) switchBase('offline'); };
-        if (layers[name].eachLayer) layers[name].eachLayer(function (layer) { layer.on('tileerror', failed); });
-        else layers[name].on('tileerror', failed);
-      }
       return layers[name];
     }
     // baseControl: 'above' は地図の直前の1行、既定の 'inside' は地図内の一覧。
@@ -46,8 +54,7 @@
     }
     function showPanel(show) { if (above) return; fitPanel(); panel.hidden = !show; toggle.setAttribute('aria-expanded', String(show)); }
     function switchBase(name) {
-      if (!['osm', 'photo', 'gsiStd'].concat(root.SPM.pc ? ['offline'] : []).includes(name)) name = 'osm';
-      if (root.SPM.pc && root.navigator.onLine === false) name = 'offline';
+      if (!['osm', 'photo', 'gsiStd'].includes(name)) name = 'osm';
       if (current) map.removeLayer(makeLayer(current));
       current = name; var layer = makeLayer(name); layer.addTo(map);
       if (layer.bringToBack) layer.bringToBack(); else layer.eachLayer(function (l) { l.bringToBack(); });
@@ -57,7 +64,7 @@
       map.fire('spmbasechange', { base: name });
       showPanel(false);
     }
-    (above ? [['osm', '標準'], ['photo', '航空写真'], ['gsiStd', '予備']] : [['osm', '標準地図'], ['photo', '航空写真'], ['gsiStd', '地理院地図（予備）']]).concat(root.SPM.pc ? [['offline', '町の地図（通信なし）']] : []).forEach(function (item) {
+    (above ? [['osm', '標準'], ['photo', '航空写真'], ['gsiStd', '予備']] : [['osm', '標準地図'], ['photo', '航空写真'], ['gsiStd', '地理院地図（予備）']]).forEach(function (item) {
       var button = el('button', { type: 'button', 'data-label': item[1], text: item[1] });
       buttons[item[0]] = button; button.addEventListener('click', function () { switchBase(item[0]); }); panel.appendChild(button);
     });
@@ -84,22 +91,12 @@
     map.on('zoomend', function () { notice.hidden = !(current === 'photo' && map.getZoom() < 14); });
     map.on('resize', fitPanel);
     map.on('unload', function () { removed = true; if (above) panel.remove(); });
-    if (root.SPM.pc) {
-      root.SPM.pc.mapCredit(map);
-      var offline = function () { if (!removed && (root.navigator.onLine === false || root.SPM.api.connection().result === 'network')) switchBase('offline'); };
-      root.addEventListener('offline', offline); root.addEventListener('spm-connection', offline);
-      map.on('unload', function () { root.removeEventListener('offline', offline); root.removeEventListener('spm-connection', offline); });
-    }
     var initial = 'osm'; try { initial = root.localStorage.getItem('spm-base') || initial; } catch (e) { /* 標準地図を使う。 */ }
     switchBase(options.base || initial);
-    function rippleMarker(marker) {
-      var node = marker.getElement(); if (!node) return;
-      var ripple = el('span', { class: 'marker-ripple', 'aria-hidden': 'true' }); node.appendChild(ripple);
-      root.setTimeout(function () { ripple.remove(); }, 2800);
-    }
     // Leafletの地図を返し、共通の追加操作をまとめて持たせる。
     map.spm = { getBase: function () { return current; }, switchBase: switchBase, setCurrent: setCurrent, setDetailOpen: setDetailOpen, rippleMarker: rippleMarker };
     return map;
+    // @end-web-only
   }
   root.SPM.mapbase = { createMap: createMap };
 })(typeof window !== 'undefined' ? window : globalThis);

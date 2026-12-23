@@ -2,6 +2,7 @@
   'use strict';
   root.SPM = root.SPM || {};
   var dom = root.SPM.dom, el = dom.el;
+  // @web-only
   function postLink(pageUrl, code, includeCode) {
     var url = new root.URL(pageUrl);
     if (url.protocol !== 'https:') throw new Error('https://で始まる投稿ページのリンクを入れてください。');
@@ -9,6 +10,7 @@
     url.hash = includeCode && code ? 'k=' + encodeURIComponent(root.SPM.util.normCode(code)) : '';
     return url.href;
   }
+  // @end-web-only
   function drawQr(canvas, value, size) {
     var qr = root.qrcode(0, 'M');
     // 日本語の災害名などを含むURLもUTF-8のバイトとして渡す。
@@ -22,11 +24,12 @@
     canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', 'リンクのQRコード');
     return canvas;
   }
-  function download(blob, name) {
+  function download(blob, name, releaseMs) {
     var url = root.URL.createObjectURL(blob), link = el('a', { href: url, download: name, hidden: true });
     root.document.body.appendChild(link); link.click(); link.remove();
-    root.setTimeout(function () { root.URL.revokeObjectURL(url); }, 60000);
+    root.setTimeout(function () { root.URL.revokeObjectURL(url); }, releaseMs || 60000);
   }
+  // @web-only
   function mediaBytes(b64) {
     var binary = root.atob(b64), data = new Uint8Array(binary.length);
     for (var i = 0; i < binary.length; i++) data[i] = binary.charCodeAt(i);
@@ -62,10 +65,13 @@
     }
     return stopped() ? null : new Blob(parts, { type: mime });
   }
+  // @end-web-only
   async function loadMedia(d, id, onProgress, cancelled) {
     var handle = root.SPM.mediaCache.acquire(d, { id: id, kind: 'video' }, 0, function (value) { if ((!cancelled || !cancelled()) && onProgress) onProgress(value); });
     try { var entry = await handle.promise; return cancelled && cancelled() ? null : entry.blob; } finally { handle.release(); }
   }
+  root.SPM.share = { drawQr: drawQr, download: download, loadMedia: loadMedia };
+  // @web-only
   function saveQr(canvas, name) {
     return new Promise(function (resolve, reject) {
       canvas.toBlob(function (blob) { if (!blob) { reject(new Error('QRの画像を保存できませんでした。')); return; } download(blob, name || '投稿用QR.png'); resolve(); }, 'image/png');
@@ -92,5 +98,6 @@
     if (!code) box.appendChild(el('p', { text: '現在の合言葉を確認するには、パスワードでログインし直してください。' }));
     update(); return box;
   }
-  root.SPM.share = { postLink: postLink, drawQr: drawQr, saveQr: saveQr, download: download, createPanel: createPanel, loadMedia: loadMedia, fetchMedia: fetchMedia, mediaBytes: mediaBytes };
+  Object.assign(root.SPM.share, { postLink: postLink, saveQr: saveQr, createPanel: createPanel, fetchMedia: fetchMedia, mediaBytes: mediaBytes });
+  // @end-web-only
 })(typeof window !== 'undefined' ? window : globalThis);

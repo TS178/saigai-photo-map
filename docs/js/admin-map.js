@@ -134,7 +134,7 @@
       resize(); var marker = markers.get(pid);
       if (!marker) { S.adminViews.detail(pid); return; }
       var d = S.admin.state.d;
-      cluster.zoomToShowLayer(marker, function () { if (!S.admin.state.token || S.admin.state.d !== d) return; S.adminViews.detail(pid); });
+      cluster.zoomToShowLayer(marker, function () { if (!S.admin.isOpen() || S.admin.state.d !== d) return; S.adminViews.detail(pid); });
     }
     function flushRipples() {
       if (!map) return;

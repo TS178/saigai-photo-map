@@ -1,12 +1,14 @@
 (function (root) {
   'use strict';
   root.SPM = root.SPM || {};
-  var MB = 1024 * 1024, BLOCK = 256 * 1024;
   function formatDuration(value) {
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '';
     var seconds = Math.floor(value);
     return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
   }
+  root.SPM.video = { formatDuration: formatDuration };
+  // @web-only
+  var MB = 1024 * 1024, BLOCK = 256 * 1024;
   function progressText(size, next) {
     function mb(bytes) { return String(Math.round(bytes / MB * 10) / 10); }
     return '動画 ' + mb(size) + 'MB 中 ' + mb(next) + 'MB';
@@ -117,5 +119,6 @@
     }
     return serverError();
   }
-  root.SPM.video = { process: process, upload: upload, retryAction: retryAction, formatDuration: formatDuration, progressText: progressText, validNext: validNext, chunkRange: chunkRange, mimeType: mimeType };
+  Object.assign(root.SPM.video, { process: process, upload: upload, retryAction: retryAction, progressText: progressText, validNext: validNext, chunkRange: chunkRange, mimeType: mimeType });
+  // @end-web-only
 })(typeof window !== 'undefined' ? window : globalThis);

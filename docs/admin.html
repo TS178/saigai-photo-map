@@ -19,16 +19,20 @@
   <script defer src="config.js"></script>
   <script defer src="js/util.js"></script>
   <script defer src="js/dom.js"></script>
+  <script defer src="js/icons.js"></script>
   <script defer src="js/api.js"></script>
   <script defer src="js/video.js"></script>
   <script defer src="js/geo.js"></script>
   <script defer src="js/mapbase.js"></script>
   <script defer src="js/zip.js"></script>
+  <script defer src="js/archive-hash.js"></script>
+  <script defer src="js/archive.js"></script>
   <script defer src="js/export.js"></script>
   <script defer src="js/share.js"></script>
   <script defer src="js/media-cache.js"></script>
   <script defer src="js/admin-map.js"></script>
   <script defer src="js/admin-views.js"></script>
+  <script defer src="js/admin-archive.js"></script>
   <script defer src="js/admin.js"></script>
 </head>
 <body>
@@ -47,29 +51,56 @@
   </section>
   <div id="admin-app" hidden>
     <header class="admin-header">
-      <div class="header-main">
+      <div class="header-main admin-title">
         <h1 id="app-name">災害写真マップ</h1>
-        <label class="disaster-select" for="disaster-select">表示する災害・訓練<select id="disaster-select"></select></label>
-        <span id="acceptance" class="badge"></span>
-        <button id="reload" type="button" class="secondary">全部読み直す</button>
-      </div>
-      <nav class="row" aria-label="管理の操作">
-        <div class="row" role="group" aria-label="表示の切替">
-          <button type="button" data-view="map" aria-pressed="true">地図</button>
-          <button type="button" data-view="tiles" class="secondary" aria-pressed="false">タイル</button>
-          <button type="button" data-view="list" class="secondary" aria-pressed="false">一覧</button>
-          <button type="button" data-view="split" class="secondary" aria-pressed="false">分割</button>
-          <div id="split-count" class="row" role="group" aria-label="分割数" hidden>
-            <button type="button" data-split-count="2">2</button>
-            <button type="button" data-split-count="3">3</button>
-            <button type="button" data-split-count="4">4</button>
+        <div class="header-disaster">
+          <label class="disaster-select" for="disaster-select">表示する災害・訓練<select id="disaster-select"></select></label>
+          <div class="header-badges">
+            <span id="acceptance" class="badge"></span>
+            <span id="header-training" class="badge" hidden>訓練モード</span>
           </div>
         </div>
-        <button id="filter-button" class="secondary" type="button">絞り込み</button>
-        <button id="export-button" class="secondary" type="button">出力</button>
-        <button id="print-button" class="secondary" type="button">印刷</button>
-        <button id="settings-button" class="secondary" type="button">設定</button>
-        <button id="logout" class="secondary" type="button">ログアウト</button>
+        <div class="header-actions">
+          <button id="reload" type="button" class="secondary" data-icon="reload">全部読み直す</button>
+          <button id="logout" class="secondary" type="button" data-icon="logout">ログアウト</button>
+        </div>
+      </div>
+      <nav class="admin-ribbon" aria-label="管理の操作">
+        <div class="ribbon-group">
+          <div class="ribbon-actions" role="group" aria-label="表示の切替">
+            <div class="view-buttons">
+              <button type="button" data-view="map" data-icon="map" aria-pressed="true">地図</button>
+              <button type="button" data-view="tiles" data-icon="tiles" class="secondary" aria-pressed="false">タイル</button>
+              <button type="button" data-view="list" data-icon="list" class="secondary" aria-pressed="false">一覧</button>
+              <button type="button" data-view="split" data-icon="split" class="secondary" aria-pressed="false">分割</button>
+            </div>
+            <div id="split-count" role="group" aria-label="分割数" hidden>
+              <button type="button" data-split-count="2">2</button>
+              <button type="button" data-split-count="3">3</button>
+              <button type="button" data-split-count="4">4</button>
+            </div>
+          </div>
+          <div class="ribbon-label">見かた</div>
+        </div>
+        <div class="ribbon-group">
+          <div class="ribbon-actions">
+            <button id="filter-button" class="secondary" type="button" data-icon="filter">絞り込み</button>
+          </div>
+          <div class="ribbon-caption"><span class="ribbon-label">さがす</span><span id="filter-state" hidden>条件あり</span></div>
+        </div>
+        <div class="ribbon-group">
+          <div class="ribbon-actions">
+            <button id="export-button" class="secondary" type="button" data-icon="export">出力</button>
+            <button id="print-button" class="secondary" type="button" data-icon="print">印刷</button>
+          </div>
+          <div class="ribbon-label">書き出す</div>
+        </div>
+        <div class="ribbon-group ribbon-management">
+          <div class="ribbon-actions">
+            <button id="settings-button" class="secondary" type="button" data-icon="settings">設定</button>
+          </div>
+          <div class="ribbon-label">管理</div>
+        </div>
       </nav>
       <div id="header-notices" aria-label="新着のお知らせ"></div>
     </header>

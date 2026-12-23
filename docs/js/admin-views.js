@@ -43,6 +43,7 @@
     var box = modal('確認'); box.body.appendChild(el('p', { text: message }));
     box.body.appendChild(el('div', { class: 'row' }, [button('実行する', async function () { await accept(box); }), button('やめる', close, 'secondary')]));
   }
+  // @web-only
   function confirmRemove(photos, d, done, cancel) {
     if (!photos.length) return;
     if (photos.length > 200) { dom.toast('一度に削除できる写真・動画は200件までです。選ぶ投稿を減らしてください。'); return; }
@@ -55,6 +56,7 @@
       close(); if (done && S.admin.state.d === d) done();
     }, 'danger'), button('やめる', function () { close(); if (cancel && S.admin.state.d === d) cancel(); }, 'secondary')]));
   }
+  // @end-web-only
   function field(label, input) { return el('label', {}, [el('span', { text: label }), input]); }
   function check(label, checked, change, selectionOnly) {
     var input = el('input', { type: 'checkbox', checked: checked }); if (change) input.addEventListener('change', function () { change(input.checked); });
@@ -83,12 +85,14 @@
   }
   function listView(posts) {
     var area = S.admin.byId('list-view'); dom.clear(area);
+    // @web-only
     var selected = posts.filter(function (p) { return S.admin.state.selected.has(p.pid); });
     if (selected.length && !S.pc) {
       var d = S.admin.state.d, photos = [];
       selected.forEach(function (p) { photos.push.apply(photos, p.photos); });
       area.appendChild(el('div', { class: 'list-remove-tools row' }, [button('選んだ投稿を削除（' + selected.length + '件）', function () { confirmRemove(photos, d); }, 'danger')]));
     }
+    // @end-web-only
     var table = el('table', { class: 'post-table' }), head = el('thead'), tr = el('tr'), body = el('tbody');
     var selectAll = check('表示中をすべて選ぶ', posts.length > 0 && posts.every(function (p) { return S.admin.state.selected.has(p.pid); }), function (checked) { posts.forEach(function (p) { if (checked) S.admin.state.selected.add(p.pid); else S.admin.state.selected.delete(p.pid); }); S.admin.render(); }, true);
     tr.appendChild(el('th', { scope: 'col' }, [selectAll.label]));
@@ -177,7 +181,9 @@
     var index = Math.max(0, post.photos.findIndex(function (p) { return p.id === photoId; })), photoSerial = 0;
     async function showPhoto() {
       var requestNumber = ++photoSerial, photo = post.photos[index];
+      // @web-only
       removeOne.textContent = photo.kind === 'video' ? 'この動画を削除' : 'この写真を削除';
+      // @end-web-only
       releaseMedia();
       dom.clear(photoArea);
       var thumbnail = S.admin.cache(d).thumbs.get(photo.id);
@@ -214,23 +220,33 @@
     var photoArea = el('div', { class: 'detail-photo-area' }), photoCount = el('strong'), shot = el('p');
     var previous = button('前へ', function () { if (index > 0) index--; return showPhoto(); }, 'secondary');
     var next = button('次へ', function () { if (index < post.photos.length - 1) index++; return showPhoto(); }, 'secondary');
+    // @web-only
     var driveLink = el('a', { target: '_blank', rel: 'noopener', text: 'Googleドライブで開く' });
     // ナビゲーションのたびに表示中のファイルへリンクを合わせる。
     function updateDrive() {
       var photo = post.photos[index]; driveLink.hidden = !!S.pc || !photo.fileId;
-      if (photo.fileId) driveLink.href = 'https://drive.google.com/file/d/' + encodeURIComponent(photo.fileId) + '/view'; else driveLink.removeAttribute('href');
+      if (!S.pc && photo.fileId) driveLink.href = 'https://drive.google.com/file/d/' + encodeURIComponent(photo.fileId) + '/view'; else driveLink.removeAttribute('href');
     }
-    var mediaColumn = el('div', { class: 'detail-media stack' }, [photoArea, el('div', { class: 'row photo-navigation' }, [previous, photoCount, next]), driveLink, shot]);
+    // @end-web-only
+    var mediaColumn = el('div', { class: 'detail-media stack' }, [photoArea, el('div', { class: 'row photo-navigation' }, [previous, photoCount, next]), shot]);
+    // @web-only
+    mediaColumn.insertBefore(driveLink, shot);
+    // @end-web-only
     var mapColumn = el('div', { class: 'detail-location stack' });
     box.body.appendChild(el('div', { class: 'detail-overview' }, [mediaColumn, mapColumn]));
     if (S.adminMap.located(post)) {
       var mapElement = el('div', { class: 'detail-map', 'aria-label': '投稿の場所の地図' }); mapColumn.appendChild(mapElement);
-      miniMap = root.L.map(mapElement, { zoomAnimation: false, fadeAnimation: false, minZoom: 9, maxZoom: 19 }).setView([post.lat, post.lng], 17, { animate: false });
+      miniMap = root.L.map(mapElement, { zoomAnimation: false, fadeAnimation: false, minZoom: 9, maxZoom: 19, attributionControl: !S.pc }).setView([post.lat, post.lng], 17, { animate: false });
       if (S.pc) S.pc.offlineLayer().addTo(miniMap);
+      // @web-only
       else root.L.tileLayer(root.SPM_CONFIG.tiles.osm, { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(miniMap);
+      // @end-web-only
       root.L.circleMarker([post.lat, post.lng], { radius: 9, color: S.adminMap.color(post.cat), fillColor: S.adminMap.color(post.cat), fillOpacity: 1, weight: 3 }).addTo(miniMap);
       root.requestAnimationFrame(function () { if (!box.closed && miniMap) miniMap.invalidateSize({ animate: false }); });
-      mapColumn.append(button('大きな地図で見る', function () { close(); S.adminMap.focus(pid); }, 'secondary'), el('a', { href: S.exporter.googleMapsUrl(post.lat, post.lng), target: '_blank', rel: 'noopener', text: 'Googleマップで開く' }));
+      mapColumn.appendChild(button('大きな地図で見る', function () { close(); S.adminMap.focus(pid); }, 'secondary'));
+      // @web-only
+      if (!S.pc) mapColumn.appendChild(el('a', { href: S.exporter.googleMapsUrl(post.lat, post.lng), target: '_blank', rel: 'noopener', text: 'Googleマップで開く' }));
+      // @end-web-only
     } else mapColumn.appendChild(el('p', { text: '位置なし（「地図を押して置く」で置けます）' }));
     var info = el('dl', { class: 'detail-info' });
     [['受付日時', post.at], ['区分', post.cat], ['至急', post.urgent ? '至急' : 'なし'], ['投稿者', post.who || '未記入'], ['所属', post.org || '未記入'], ['コメント', post.note || '未記入'], ['位置', S.adminMap.located(post) ? post.lat + ', ' + post.lng : '位置なし'], ['位置の取り方', sources[post.src] || post.src], ['精度', typeof post.acc === 'number' ? '±' + post.acc + 'm' : '記録なし']].forEach(function (entry) { info.append(el('dt', { text: entry[0] }), el('dd', { text: entry[1] })); });
@@ -251,6 +267,7 @@
     box.body.appendChild(button(post.hidden ? '表示に戻す' : '非表示にする', function () {
       confirm('No.' + post.no + 'を' + (post.hidden ? '表示に戻しますか？' : '非表示にしますか？ 写真と記録は残ります。'), async function () { if (await S.admin.update(pid, { hidden: !post.hidden }, d)) { close(); } });
     }, 'secondary'));
+    // @web-only
     function reopen() {
       var remaining = S.admin.groups().find(function (p) { return p.pid === pid; });
       if (remaining) detail(pid, remaining.photos[Math.min(index, remaining.photos.length - 1)].id);
@@ -260,6 +277,7 @@
       confirmRemove([photo], d, reopen, function () { detail(pid, photo.id); });
     }, 'danger');
     if (!S.pc) box.body.appendChild(el('div', { class: 'detail-remove-tools stack' }, [removeOne, button('この投稿をまるごと削除（写真・動画 ' + post.photos.length + '件）', function () { confirmRemove(post.photos, d, null, function () { detail(pid, post.photos[index].id); }); }, 'danger')]));
+    // @end-web-only
     box.refreshDetail = function () {
       var current = S.admin.groups().find(function (p) { return p.pid === pid; });
       if (!current) { close(); return; }
@@ -268,14 +286,17 @@
         detail(pid, current.photos.some(function (p) { return p.id === photo.id; }) ? photo.id : current.photos[Math.min(index, current.photos.length - 1)].id);
       }
     };
+    // @web-only
     updateDrive();
     previous.addEventListener('click', updateDrive); next.addEventListener('click', updateDrive);
+    // @end-web-only
     showPhoto();
   }
+  // @web-only
   function folderLinks(settings) {
     if (S.pc) return el('div');
     var row = el('div', { class: 'row' });
-    [['写真のフォルダを開く（Googleドライブ）', settings.rootFolderUrl], ['受付中の災害の写真フォルダ', settings.currentFolderUrl]].forEach(function (entry) {
+    [['写真のフォルダを開く（Googleドライブ）', settings.rootFolderUrl], ['投稿先の災害・訓練の写真フォルダ', settings.currentFolderUrl]].forEach(function (entry) {
       if (/^https:\/\/drive\.google\.com\//.test(entry[1] || '')) row.appendChild(el('a', { href: entry[1], target: '_blank', rel: 'noopener', text: entry[0] }));
     }); return row;
   }
@@ -338,6 +359,7 @@
     box.refreshSettings();
   }
   function refreshSettings() { if (active && active.refreshSettings) active.refreshSettings(); }
+  // @end-web-only
   function refreshDetail() { if (active && active.refreshDetail) active.refreshDetail(); }
   function stamp(date) { var text = S.util.formatJst(date); return text.slice(0, 10).replace(/\//g, '') + '-' + text.slice(11, 16).replace(':', ''); }
   function exportName(extension, disaster) { return S.util.safeFileName('災害写真_' + (disaster ? disaster.name : '記録') + '_' + stamp(new Date()), 150) + '.' + extension; }
@@ -349,7 +371,11 @@
     box.body.appendChild(el('p', { text: 'GeoJSON・KMLは位置がある投稿だけを出力します。位置なしの投稿はCSVとZIPに含まれます。' }));
     var videos = check('動画も入れる（時間がかかります）', false);
     var zip = button('写真をまとめて保存（ZIP）', function () { return downloadZip(posts, d, disaster, videos.input.checked); }); zip.disabled = !posts.length;
-    box.body.append(videos.label, zip, folderLinks(S.admin.state.settings));
+    box.body.append(videos.label, zip);
+    // @web-only
+    box.body.appendChild(folderLinks(S.admin.state.settings));
+    if (!S.pc && disaster && disaster.state !== '削除済み') box.body.appendChild(button('PC版の控えと削除', S.adminArchive.open, 'secondary'));
+    // @end-web-only
   }
   async function downloadZip(posts, d, disaster, includeVideos) {
     var cancelled = false, box = modal('写真をまとめて保存', function () { cancelled = true; }), progress = el('progress', { max: '1', value: '0' }), message = el('p', { role: 'status', 'aria-live': 'polite' });
@@ -375,9 +401,9 @@
       }
       if (cancelled) return;
       message.textContent = 'ZIPを作成しています…';
-      if (S.pc) await S.pcHash.yieldTask();
+      if (S.pc) await S.archiveHash.yieldTask();
       else await new Promise(function (resolve) { root.setTimeout(resolve, 0); }); if (cancelled) return;
-      var archive = S.pc ? await S.zip.makeZipAsync(entries, S.pcHash.yieldTask, function () { return cancelled; }) : S.zip.makeZip(entries); if (cancelled) return;
+      var archive = S.pc ? await S.zip.makeZipAsync(entries, S.archiveHash.yieldTask, function () { return cancelled; }) : S.zip.makeZip(entries); if (cancelled) return;
       S.share.download(new Blob([archive], { type: 'application/zip' }), exportName('zip', disaster)); message.textContent = photos.length + '件のZIPを保存しました。';
     } catch (e) { if (!cancelled) { message.textContent = S.util.userMessage(e, '保存できませんでした。もう一度出力からやり直してください。'); message.className = 'error'; } }
   }
@@ -430,16 +456,21 @@
       var area = S.admin.byId('print-pages'); dom.clear(area); while (pages.firstChild) area.appendChild(pages.firstChild);
       close(); S.admin.byId('admin-app').hidden = true; S.admin.byId('print-mode').hidden = false; root.document.body.classList.remove('admin-active');
       // 全画像のdecode完了後、印刷用の配置を反映してから印刷する。
-      root.requestAnimationFrame(function () { root.requestAnimationFrame(function () { if (!S.admin.byId('print-mode').hidden && S.admin.state.token) root.print(); }); });
+      root.requestAnimationFrame(function () { root.requestAnimationFrame(function () { if (!S.admin.byId('print-mode').hidden && S.admin.isOpen()) root.print(); }); });
     } catch (e) { if (!cancelled) { message.textContent = S.util.userMessage(e, '印刷の準備ができませんでした。もう一度お試しください。'); message.className = 'error'; } }
   }
   function init() {
     S.admin.byId('filter-button').addEventListener('click', filters);
-    S.admin.byId('settings-button').addEventListener('click', settings);
+    // @web-only
+    if (!S.pc) S.admin.byId('settings-button').addEventListener('click', settings);
+    // @end-web-only
     S.admin.byId('export-button').addEventListener('click', exportsDialog);
     S.admin.byId('print-button').addEventListener('click', printMode);
     S.admin.byId('print-now').addEventListener('click', function () { root.print(); });
     S.admin.byId('print-back').addEventListener('click', function () { S.admin.byId('print-mode').hidden = true; dom.clear(S.admin.byId('print-pages')); S.admin.byId('admin-app').hidden = false; root.document.body.classList.add('admin-active'); S.adminMap.resize(); });
   }
-  S.adminViews = { init: init, render: render, button: button, modal: modal, close: close, resizeDetail: resizeDetail, confirm: confirm, detail: detail, settings: settings, refreshSettings: refreshSettings, refreshDetail: refreshDetail, filters: filters, printMode: printMode };
+  S.adminViews = { init: init, render: render, button: button, modal: modal, close: close, resizeDetail: resizeDetail, confirm: confirm, detail: detail, refreshDetail: refreshDetail, filters: filters, printMode: printMode };
+  // @web-only
+  Object.assign(S.adminViews, { settings: settings, refreshSettings: refreshSettings });
+  // @end-web-only
 })(typeof window !== 'undefined' ? window : globalThis);
